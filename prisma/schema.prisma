@@ -1,0 +1,823 @@
+// Schéma de données Aurion AI — service `market-data`.
+//
+// Conventions, valables pour tout le schéma :
+//
+//   * Les ratios sont stockés en décimal (`0.0432` = 4,32 %). Finnhub renvoie
+//     marges, rendements et croissances en pourcentage : la conversion est
+//     faite une seule fois, dans les mappers du provider.
+//   * Les unités sont portées par le nom (`marketCapMillions`, `changeRatio`).
+//     Finnhub exprime capitalisation et nombre de titres en millions.
+//   * Les prix sont des `Decimal` : aucun arrondi binaire sur une valeur
+//     monétaire. Les ratios sont des `Float`, leur précision n'a pas d'enjeu.
+//   * `fetchedAt` est la date de récupération, jamais la date de la donnée.
+//     La date de la donnée porte un nom explicite (`quoteAt`, `tradingDate`,
+//     `filedDate`…). Les deux ne sont jamais confondues.
+//   * `source` prépare l'arrivée d'autres fournisseurs : aucune table ne
+//     suppose que la donnée vient de Finnhub.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+// ---------------------------------------------------------------------------
+// Énumérations
+// ---------------------------------------------------------------------------
+
+/// Nature de l'instrument, déduite du champ `type` du catalogue Finnhub.
+/// Détermine le traitement d'enrichissement applicable.
+enum AssetKind {
+  STOCK
+  ETP
+  DEPOSITARY_RECEIPT
+  REIT
+  CLOSED_END_FUND
+  PARTNERSHIP
+  UNIT
+  WARRANT
+  RIGHT
+  UNKNOWN
+}
+
+/// Niveau d'enrichissement appliqué à un symbole.
+///
+/// `FULL` : analyse fondamentale complète. `PRICE_ONLY` : cours et métriques
+/// de prix uniquement — les ETF n'ont pas de fondamentaux chez Finnhub,
+/// `profile2` y renvoie un objet vide. `EXCLUDED` : warrants, droits, units,
+/// aucune entreprise derrière, aucun appel dépensé.
+enum EnrichmentTier {
+  FULL
+  PRICE_ONLY
+  EXCLUDED
+}
+
+/// Jeux de données attachés à un symbole. Chacun a sa propre durée de
+/// validité et son propre état de couverture.
+enum Dataset {
+  PROFILE
+  FUNDAMENTALS
+  QUOTE
+  RECOMMENDATIONS
+  EARNINGS_SURPRISES
+  INSIDER_TRANSACTIONS
+  INSIDER_SENTIMENT
+  FILINGS
+  PEERS
+  COMPANY_NEWS
+}
+
+/// Jeux de données globaux, non rattachés à un symbole.
+enum GlobalDataset {
+  CATALOG
+  GENERAL_NEWS
+  EARNINGS_CALENDAR
+  IPO_CALENDAR
+  MARKET_HOLIDAYS
+  MARKET_STATUS
+}
+
+/// Résultat de la dernière récupération d'un jeu de données.
+///
+/// Distingue les trois cas qu'il ne faut jamais confondre : `OK` avec des
+/// champs nuls (la donnée existe, la valeur est absente), `EMPTY` (le
+/// fournisseur n'a rien pour ce titre) et `PREMIUM` (l'endpoint existe mais
+/// l'offre gratuite n'y donne pas accès).
+enum CoverageStatus {
+  PENDING
+  OK
+  EMPTY
+  PREMIUM
+  NOT_FOUND
+  RATE_LIMITED
+  ERROR
+  SKIPPED
+}
+
+/// Priorité d'un appel sortant. `AGENT` et `INTERACTIVE` passent toujours
+/// avant `SYNC`, qui n'utilise que le quota laissé libre.
+enum CallPriority {
+  AGENT
+  INTERACTIVE
+  SYNC
+}
+
+enum SyncJobStatus {
+  IDLE
+  RUNNING
+  PAUSED
+  DONE
+  FAILED
+}
+
+// ---------------------------------------------------------------------------
+// Catalogue
+// ---------------------------------------------------------------------------
+
+/// Place de cotation. Alimentée par la configuration du service : Finnhub ne
+/// publie pas de métadonnées par MIC sur l'offre gratuite.
+model Exchange {
+  mic       String   @id @db.VarChar(16)
+  name      String   @db.VarChar(128)
+  country   String   @db.VarChar(2)
+  currency  String   @db.VarChar(8)
+  timezone  String   @db.VarChar(64)
+  /// `false` pour le gré à gré (OOTC), exclu de l'enrichissement.
+  isListed  Boolean  @default(true) @map("is_listed")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  symbols Symbol[]
+
+  @@map("exchanges")
+}
+
+/// Catalogue complet, gré à gré inclus : tout est stocké, seul
+/// l'enrichissement est sélectif.
+model Symbol {
+  id             Int            @id @default(autoincrement())
+  symbol         String         @unique @db.VarChar(64)
+  displaySymbol  String?        @map("display_symbol") @db.VarChar(64)
+  description    String?        @db.VarChar(255)
+  /// Valeur brute du champ `type` de Finnhub, conservée telle quelle.
+  rawType        String?        @map("raw_type") @db.VarChar(64)
+  assetKind      AssetKind      @default(UNKNOWN) @map("asset_kind")
+  mic            String?        @db.VarChar(16)
+  currency       String?        @db.VarChar(8)
+  figi           String?        @db.VarChar(32)
+  figiComposite  String?        @map("figi_composite") @db.VarChar(32)
+  shareClassFigi String?        @map("share_class_figi") @db.VarChar(32)
+  isin           String?        @db.VarChar(32)
+  /// Symbole alternatif publié par Finnhub, souvent vide.
+  symbol2        String?        @db.VarChar(64)
+  /// `true` hors gré à gré.
+  isListed       Boolean        @default(false) @map("is_listed")
+  enrichmentTier EnrichmentTier @default(PRICE_ONLY) @map("enrichment_tier")
+  /// `false` dès qu'un symbole disparaît du catalogue du fournisseur.
+  active         Boolean        @default(true)
+  firstSeenAt    DateTime       @default(now()) @map("first_seen_at")
+  lastSeenAt     DateTime       @map("last_seen_at")
+  delistedAt     DateTime?      @map("delisted_at")
+
+  exchange             Exchange?              @relation(fields: [mic], references: [mic], onDelete: SetNull, onUpdate: Cascade)
+  profile              CompanyProfile?
+  fundamentals         Fundamentals?
+  quote                LatestQuote?
+  recommendation       RecommendationSummary?
+  earnings             EarningsSummary?
+  insider              InsiderSummary?
+  dailyCloses          DailyClose[]
+  recommendationTrends RecommendationTrend[]
+  earningsSurprises    EarningsSurprise[]
+  insiderTransactions  InsiderTransaction[]
+  insiderSentiments    InsiderSentiment[]
+  filings              SecFiling[]
+  peers                SymbolPeer[]
+  newsLinks            NewsLink[]
+  coverage             DataCoverage[]
+  earningsEvents       EarningsEvent[]
+
+  @@index([enrichmentTier, active])
+  @@index([assetKind, isListed, active])
+  @@index([mic])
+  @@index([description])
+  @@map("symbols")
+}
+
+/// Pairs sectoriels proposés par le fournisseur (`/stock/peers`).
+model SymbolPeer {
+  id         Int      @id @default(autoincrement())
+  symbolId   Int      @map("symbol_id")
+  peerSymbol String   @map("peer_symbol") @db.VarChar(64)
+  rank       Int
+  fetchedAt  DateTime @map("fetched_at")
+
+  owner Symbol @relation(fields: [symbolId], references: [id], onDelete: Cascade)
+
+  @@unique([symbolId, peerSymbol])
+  @@map("symbol_peers")
+}
+
+// ---------------------------------------------------------------------------
+// Profils d'entreprise
+// ---------------------------------------------------------------------------
+
+/// `/stock/profile2`. Les ETF renvoient un objet vide : `isEmpty` le marque
+/// explicitement, plutôt que de laisser croire à un échec de récupération.
+model CompanyProfile {
+  symbolId                  Int       @id @map("symbol_id")
+  name                      String?   @db.VarChar(255)
+  country                   String?   @db.VarChar(8)
+  currency                  String?   @db.VarChar(8)
+  estimateCurrency          String?   @map("estimate_currency") @db.VarChar(8)
+  /// Libellé de place renvoyé par le fournisseur, distinct du MIC.
+  exchangeName              String?   @map("exchange_name") @db.VarChar(128)
+  ipoDate                   DateTime? @map("ipo_date") @db.Date
+  /// Capitalisation en millions de `currency`, telle que publiée.
+  marketCapMillions         Decimal?  @map("market_cap_millions") @db.Decimal(20, 4)
+  /// Titres en circulation, en millions.
+  sharesOutstandingMillions Decimal?  @map("shares_outstanding_millions") @db.Decimal(20, 4)
+  floatingSharesMillions    Decimal?  @map("floating_shares_millions") @db.Decimal(20, 4)
+  /// Secteur au sens Finnhub (`finnhubIndustry`) — ce n'est pas du GICS.
+  industry                  String?   @db.VarChar(128)
+  logoUrl                   String?   @map("logo_url") @db.Text
+  phone                     String?   @db.VarChar(64)
+  websiteUrl                String?   @map("website_url") @db.Text
+  isEmpty                   Boolean   @default(false) @map("is_empty")
+  source                    String    @default("finnhub") @db.VarChar(32)
+  fetchedAt                 DateTime  @map("fetched_at")
+
+  symbol Symbol @relation(fields: [symbolId], references: [id], onDelete: Cascade)
+
+  @@index([industry])
+  @@index([marketCapMillions])
+  @@map("company_profiles")
+}
+
+// ---------------------------------------------------------------------------
+// Analyse fondamentale
+// ---------------------------------------------------------------------------
+
+/// `/stock/metric?metric=all` — 133 métriques mesurées sur l'offre gratuite.
+///
+/// Les colonnes typées ci-dessous sont celles que le screener filtre et trie,
+/// indexées à cet effet. `rawMetrics` conserve l'intégralité de la réponse
+/// aux unités du fournisseur, et `series` ses séries annuelles et
+/// trimestrielles : rien n'est perdu, rien n'est reconstruit.
+///
+/// `metricCount` mesure la complétude réelle : une micro-capitalisation ne
+/// renvoie que 19 champs de prix, une mid-cap jusqu'à 97.
+model Fundamentals {
+  symbolId Int @id @map("symbol_id")
+
+  // — Valorisation
+  peTtm                   Float?   @map("pe_ttm")
+  peAnnual                Float?   @map("pe_annual")
+  forwardPe               Float?   @map("forward_pe")
+  pegTtm                  Float?   @map("peg_ttm")
+  forwardPeg              Float?   @map("forward_peg")
+  pbQuarterly             Float?   @map("pb_quarterly")
+  psTtm                   Float?   @map("ps_ttm")
+  pfcfShareTtm            Float?   @map("pfcf_share_ttm")
+  evEbitdaTtm             Float?   @map("ev_ebitda_ttm")
+  evRevenueTtm            Float?   @map("ev_revenue_ttm")
+  priceToTangibleBook     Float?   @map("price_to_tangible_book")
+  enterpriseValueMillions Decimal? @map("enterprise_value_millions") @db.Decimal(20, 4)
+
+  // — Rentabilité (ratios décimaux)
+  grossMarginTtm     Float? @map("gross_margin_ttm")
+  operatingMarginTtm Float? @map("operating_margin_ttm")
+  netMarginTtm       Float? @map("net_margin_ttm")
+  netMargin5Y        Float? @map("net_margin_5y")
+  roeTtm             Float? @map("roe_ttm")
+  roe5Y              Float? @map("roe_5y")
+  roaTtm             Float? @map("roa_ttm")
+  roiTtm             Float? @map("roi_ttm")
+
+  // — Croissance (ratios décimaux)
+  revenueGrowthTtmYoy       Float? @map("revenue_growth_ttm_yoy")
+  revenueGrowthQuarterlyYoy Float? @map("revenue_growth_quarterly_yoy")
+  revenueGrowth3Y           Float? @map("revenue_growth_3y")
+  revenueGrowth5Y           Float? @map("revenue_growth_5y")
+  epsGrowthTtmYoy           Float? @map("eps_growth_ttm_yoy")
+  epsGrowthQuarterlyYoy     Float? @map("eps_growth_quarterly_yoy")
+  epsGrowth3Y               Float? @map("eps_growth_3y")
+  epsGrowth5Y               Float? @map("eps_growth_5y")
+  ebitdaCagr5Y              Float? @map("ebitda_cagr_5y")
+  freeCashFlowCagr5Y        Float? @map("free_cash_flow_cagr_5y")
+
+  // — Endettement et liquidité
+  totalDebtToEquityQuarterly    Float? @map("total_debt_to_equity_quarterly")
+  longTermDebtToEquityQuarterly Float? @map("long_term_debt_to_equity_quarterly")
+  currentRatioQuarterly         Float? @map("current_ratio_quarterly")
+  quickRatioQuarterly           Float? @map("quick_ratio_quarterly")
+  netInterestCoverageTtm        Float? @map("net_interest_coverage_ttm")
+  assetTurnoverTtm              Float? @map("asset_turnover_ttm")
+  inventoryTurnoverTtm          Float? @map("inventory_turnover_ttm")
+
+  // — Dividendes (ratios décimaux)
+  dividendYieldTtm       Float? @map("dividend_yield_ttm")
+  dividendYieldIndicated Float? @map("dividend_yield_indicated")
+  dividendPerShareTtm    Float? @map("dividend_per_share_ttm")
+  dividendGrowthRate5Y   Float? @map("dividend_growth_rate_5y")
+  payoutRatioTtm         Float? @map("payout_ratio_ttm")
+
+  // — Par action
+  epsTtm                    Float? @map("eps_ttm")
+  epsAnnual                 Float? @map("eps_annual")
+  bookValuePerShare         Float? @map("book_value_per_share")
+  tangibleBookValuePerShare Float? @map("tangible_book_value_per_share")
+  cashFlowPerShareTtm       Float? @map("cash_flow_per_share_ttm")
+  revenuePerShareTtm        Float? @map("revenue_per_share_ttm")
+  cashPerShareQuarterly     Float? @map("cash_per_share_quarterly")
+
+  // — Prix et volatilité. Les rendements sont des ratios décimaux.
+  beta                    Float?
+  fiftyTwoWeekHigh        Float?    @map("fifty_two_week_high")
+  fiftyTwoWeekLow         Float?    @map("fifty_two_week_low")
+  fiftyTwoWeekHighDate    DateTime? @map("fifty_two_week_high_date") @db.Date
+  fiftyTwoWeekLowDate     DateTime? @map("fifty_two_week_low_date") @db.Date
+  priceReturn5D           Float?    @map("price_return_5d")
+  priceReturn13W          Float?    @map("price_return_13w")
+  priceReturn26W          Float?    @map("price_return_26w")
+  priceReturn52W          Float?    @map("price_return_52w")
+  priceReturnMtd          Float?    @map("price_return_mtd")
+  priceReturnYtd          Float?    @map("price_return_ytd")
+  volumeAvg10DayMillions  Float?    @map("volume_avg_10day_millions")
+  volumeAvg3MonthMillions Float?    @map("volume_avg_3month_millions")
+  returnStdDev3Month      Float?    @map("return_std_dev_3month")
+
+  /// Réponse complète du fournisseur, aux unités d'origine.
+  rawMetrics  Json?    @map("raw_metrics")
+  /// Séries annuelles et trimestrielles publiées avec les métriques.
+  series      Json?
+  /// Nombre de métriques non nulles — mesure de complétude.
+  metricCount Int      @default(0) @map("metric_count")
+  source      String   @default("finnhub") @db.VarChar(32)
+  fetchedAt   DateTime @map("fetched_at")
+
+  symbol Symbol @relation(fields: [symbolId], references: [id], onDelete: Cascade)
+
+  @@index([peTtm])
+  @@index([pbQuarterly])
+  @@index([psTtm])
+  @@index([evEbitdaTtm])
+  @@index([dividendYieldTtm])
+  @@index([roeTtm])
+  @@index([netMarginTtm])
+  @@index([revenueGrowthTtmYoy])
+  @@index([epsGrowthTtmYoy])
+  @@index([totalDebtToEquityQuarterly])
+  @@index([beta])
+  @@index([priceReturn52W])
+  @@index([priceReturnYtd])
+  @@index([metricCount])
+  @@index([fetchedAt])
+  @@map("fundamentals")
+}
+
+// ---------------------------------------------------------------------------
+// Cours
+// ---------------------------------------------------------------------------
+
+/// Dernier `/quote` connu. `quoteAt` est l'horodatage du cours publié par le
+/// fournisseur, `fetchedAt` celui de notre appel. Hors séance les deux
+/// diffèrent de plusieurs heures : les services exposent l'écart au lieu de
+/// présenter un cours de clôture comme instantané.
+model LatestQuote {
+  symbolId       Int       @id @map("symbol_id")
+  current        Decimal?  @db.Decimal(18, 6)
+  changeAbsolute Decimal?  @map("change_absolute") @db.Decimal(18, 6)
+  /// Variation du jour en ratio décimal.
+  changeRatio    Float?    @map("change_ratio")
+  dayHigh        Decimal?  @map("day_high") @db.Decimal(18, 6)
+  dayLow         Decimal?  @map("day_low") @db.Decimal(18, 6)
+  dayOpen        Decimal?  @map("day_open") @db.Decimal(18, 6)
+  previousClose  Decimal?  @map("previous_close") @db.Decimal(18, 6)
+  quoteAt        DateTime? @map("quote_at")
+  source         String    @default("finnhub") @db.VarChar(32)
+  fetchedAt      DateTime  @map("fetched_at")
+
+  symbol Symbol @relation(fields: [symbolId], references: [id], onDelete: Cascade)
+
+  @@index([quoteAt])
+  @@index([fetchedAt])
+  @@map("latest_quotes")
+}
+
+/// Historique constitué par le service, séance par séance.
+///
+/// `/stock/candle` étant réservé aux offres payantes, l'historique ne peut
+/// qu'être accumulé à partir de la mise en service. `tradingDate` est la
+/// séance à laquelle le cours appartient, déduite de `priceAt` dans le fuseau
+/// de la place — jamais la date du jour par défaut. Une séance sans cotation
+/// ne produit aucune ligne : aucun trou n'est comblé.
+model DailyClose {
+  id            Int      @id @default(autoincrement())
+  symbolId      Int      @map("symbol_id")
+  tradingDate   DateTime @map("trading_date") @db.Date
+  close         Decimal  @db.Decimal(18, 6)
+  dayOpen       Decimal? @map("day_open") @db.Decimal(18, 6)
+  dayHigh       Decimal? @map("day_high") @db.Decimal(18, 6)
+  dayLow        Decimal? @map("day_low") @db.Decimal(18, 6)
+  previousClose Decimal? @map("previous_close") @db.Decimal(18, 6)
+  changeRatio   Float?   @map("change_ratio")
+  /// Horodatage du cours chez le fournisseur.
+  priceAt       DateTime @map("price_at")
+  source        String   @default("finnhub") @db.VarChar(32)
+  fetchedAt     DateTime @map("fetched_at")
+
+  symbol Symbol @relation(fields: [symbolId], references: [id], onDelete: Cascade)
+
+  @@unique([symbolId, tradingDate])
+  @@index([tradingDate])
+  @@map("daily_closes")
+}
+
+// ---------------------------------------------------------------------------
+// Analystes et initiés
+// ---------------------------------------------------------------------------
+
+/// `/stock/recommendation` — une ligne par période publiée.
+model RecommendationTrend {
+  id         Int      @id @default(autoincrement())
+  symbolId   Int      @map("symbol_id")
+  period     DateTime @db.Date
+  strongBuy  Int      @map("strong_buy")
+  buy        Int
+  hold       Int
+  sell       Int
+  strongSell Int      @map("strong_sell")
+  fetchedAt  DateTime @map("fetched_at")
+
+  symbol Symbol @relation(fields: [symbolId], references: [id], onDelete: Cascade)
+
+  @@unique([symbolId, period])
+  @@map("recommendation_trends")
+}
+
+/// Consensus de la période la plus récente, dénormalisé pour le screener.
+/// `consensusScore` va de 1 (achat fort unanime) à 5 (vente forte unanime).
+model RecommendationSummary {
+  symbolId       Int      @id @map("symbol_id")
+  period         DateTime @db.Date
+  strongBuy      Int      @map("strong_buy")
+  buy            Int
+  hold           Int
+  sell           Int
+  strongSell     Int      @map("strong_sell")
+  analystCount   Int      @map("analyst_count")
+  consensusScore Float    @map("consensus_score")
+  fetchedAt      DateTime @map("fetched_at")
+
+  symbol Symbol @relation(fields: [symbolId], references: [id], onDelete: Cascade)
+
+  @@index([consensusScore])
+  @@index([analystCount])
+  @@map("recommendation_summaries")
+}
+
+/// `/stock/earnings` — surprises de résultats publiées.
+model EarningsSurprise {
+  id            Int      @id @default(autoincrement())
+  symbolId      Int      @map("symbol_id")
+  period        DateTime @db.Date
+  year          Int?
+  quarter       Int?
+  epsActual     Float?   @map("eps_actual")
+  epsEstimate   Float?   @map("eps_estimate")
+  surprise      Float?
+  /// Surprise relative, en ratio décimal.
+  surpriseRatio Float?   @map("surprise_ratio")
+  fetchedAt     DateTime @map("fetched_at")
+
+  symbol Symbol @relation(fields: [symbolId], references: [id], onDelete: Cascade)
+
+  @@unique([symbolId, period])
+  @@map("earnings_surprises")
+}
+
+/// Agrégat des surprises, dénormalisé pour le screener.
+model EarningsSummary {
+  symbolId          Int       @id @map("symbol_id")
+  lastPeriod        DateTime? @map("last_period") @db.Date
+  lastSurpriseRatio Float?    @map("last_surprise_ratio")
+  /// Moyenne des surprises relatives sur les périodes connues.
+  avgSurpriseRatio  Float?    @map("avg_surprise_ratio")
+  /// Publications ayant battu le consensus, sur les périodes connues.
+  beatCount         Int       @default(0) @map("beat_count")
+  periodCount       Int       @default(0) @map("period_count")
+  fetchedAt         DateTime  @map("fetched_at")
+
+  symbol Symbol @relation(fields: [symbolId], references: [id], onDelete: Cascade)
+
+  @@index([lastSurpriseRatio])
+  @@index([avgSurpriseRatio])
+  @@map("earnings_summaries")
+}
+
+/// `/stock/insider-transactions`. `fingerprint` déduplique les lignes, le
+/// fournisseur ne publiant pas d'identifiant de transaction.
+model InsiderTransaction {
+  id               Int       @id @default(autoincrement())
+  symbolId         Int       @map("symbol_id")
+  fingerprint      String    @unique @db.VarChar(64)
+  personName       String?   @map("person_name") @db.VarChar(191)
+  shareCount       Float?    @map("share_count")
+  shareChange      Float?    @map("share_change")
+  transactionPrice Float?    @map("transaction_price")
+  transactionCode  String?   @map("transaction_code") @db.VarChar(8)
+  transactionDate  DateTime? @map("transaction_date") @db.Date
+  filedDate        DateTime? @map("filed_date") @db.Date
+  fetchedAt        DateTime  @map("fetched_at")
+
+  symbol Symbol @relation(fields: [symbolId], references: [id], onDelete: Cascade)
+
+  @@index([symbolId, transactionDate])
+  @@map("insider_transactions")
+}
+
+/// `/stock/insider-sentiment` — MSPR mensuel publié par Finnhub.
+model InsiderSentiment {
+  id          Int      @id @default(autoincrement())
+  symbolId    Int      @map("symbol_id")
+  year        Int
+  month       Int
+  shareChange Float?   @map("share_change")
+  /// Monthly Share Purchase Ratio, tel que publié (-100 à 100).
+  mspr        Float?
+  fetchedAt   DateTime @map("fetched_at")
+
+  symbol Symbol @relation(fields: [symbolId], references: [id], onDelete: Cascade)
+
+  @@unique([symbolId, year, month])
+  @@map("insider_sentiments")
+}
+
+/// Agrégat d'initiés sur les trois derniers mois connus, pour le screener.
+model InsiderSummary {
+  symbolId               Int       @id @map("symbol_id")
+  mspr3Month             Float?    @map("mspr_3month")
+  netShareChange3Month   Float?    @map("net_share_change_3month")
+  transactionCount3Month Int       @default(0) @map("transaction_count_3month")
+  lastTransactionDate    DateTime? @map("last_transaction_date") @db.Date
+  fetchedAt              DateTime  @map("fetched_at")
+
+  symbol Symbol @relation(fields: [symbolId], references: [id], onDelete: Cascade)
+
+  @@index([mspr3Month])
+  @@map("insider_summaries")
+}
+
+/// `/stock/filings` — dépôts SEC.
+model SecFiling {
+  id           Int       @id @default(autoincrement())
+  symbolId     Int       @map("symbol_id")
+  accessNumber String    @unique @map("access_number") @db.VarChar(64)
+  cik          String?   @db.VarChar(32)
+  form         String?   @db.VarChar(32)
+  filedDate    DateTime? @map("filed_date") @db.Date
+  acceptedAt   DateTime? @map("accepted_at")
+  reportUrl    String?   @map("report_url") @db.Text
+  filingUrl    String?   @map("filing_url") @db.Text
+  fetchedAt    DateTime  @map("fetched_at")
+
+  symbol Symbol @relation(fields: [symbolId], references: [id], onDelete: Cascade)
+
+  @@index([symbolId, filedDate])
+  @@map("sec_filings")
+}
+
+// ---------------------------------------------------------------------------
+// Actualités
+// ---------------------------------------------------------------------------
+
+/// Article publié par le fournisseur. Les actualités d'entreprise et le flux
+/// général partagent la même table : un article peut concerner plusieurs
+/// titres, d'où la table de liaison.
+model NewsArticle {
+  id          Int      @id @default(autoincrement())
+  /// Identifiant de l'article chez le fournisseur.
+  providerId  BigInt   @map("provider_id")
+  source      String   @default("finnhub") @db.VarChar(32)
+  category    String?  @db.VarChar(64)
+  publishedAt DateTime @map("published_at")
+  headline    String   @db.Text
+  summary     String?  @db.Text
+  publisher   String?  @db.VarChar(128)
+  url         String?  @db.Text
+  imageUrl    String?  @map("image_url") @db.Text
+  related     String?  @db.VarChar(255)
+  fetchedAt   DateTime @map("fetched_at")
+
+  links NewsLink[]
+
+  @@unique([source, providerId])
+  @@index([publishedAt])
+  @@index([category, publishedAt])
+  @@map("news_articles")
+}
+
+model NewsLink {
+  articleId Int @map("article_id")
+  symbolId  Int @map("symbol_id")
+
+  article NewsArticle @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  symbol  Symbol      @relation(fields: [symbolId], references: [id], onDelete: Cascade)
+
+  @@id([articleId, symbolId])
+  @@index([symbolId])
+  @@map("news_links")
+}
+
+// ---------------------------------------------------------------------------
+// Calendriers
+// ---------------------------------------------------------------------------
+
+/// `/calendar/earnings`. Un appel couvre toutes les sociétés d'une période :
+/// le calendrier est donc exhaustif pour un coût négligeable. `symbolId`
+/// reste nul quand le ticker annoncé n'est pas (ou pas encore) au catalogue.
+model EarningsEvent {
+  id              Int      @id @default(autoincrement())
+  symbol          String   @db.VarChar(64)
+  symbolId        Int?     @map("symbol_id")
+  eventDate       DateTime @map("event_date") @db.Date
+  /// `bmo` avant ouverture, `amc` après clôture, `dmh` en séance.
+  hour            String?  @db.VarChar(8)
+  /// `0` quand le fournisseur ne précise pas le trimestre ou l'exercice.
+  /// Non nullables à dessein : MariaDB considère deux `NULL` comme distincts
+  /// dans un index unique, ce qui dupliquerait les événements incomplets.
+  quarter         Int      @default(0)
+  year            Int      @default(0)
+  epsEstimate     Float?   @map("eps_estimate")
+  epsActual       Float?   @map("eps_actual")
+  revenueEstimate BigInt?  @map("revenue_estimate")
+  revenueActual   BigInt?  @map("revenue_actual")
+  source          String   @default("finnhub") @db.VarChar(32)
+  fetchedAt       DateTime @map("fetched_at")
+
+  symbolRef Symbol? @relation(fields: [symbolId], references: [id], onDelete: SetNull)
+
+  @@unique([symbol, eventDate, quarter, year])
+  @@index([eventDate])
+  @@index([symbolId, eventDate])
+  @@map("earnings_events")
+}
+
+/// `/calendar/ipo`. `priceRange` est conservé en texte : le fournisseur
+/// publie aussi bien `17.00` qu'une fourchette `17.00-19.00`.
+model IpoEvent {
+  id               Int      @id @default(autoincrement())
+  symbol           String   @db.VarChar(64)
+  eventDate        DateTime @map("event_date") @db.Date
+  name             String?  @db.VarChar(255)
+  exchange         String?  @db.VarChar(128)
+  status           String?  @db.VarChar(32)
+  priceRange       String?  @map("price_range") @db.VarChar(64)
+  numberOfShares   BigInt?  @map("number_of_shares")
+  totalSharesValue BigInt?  @map("total_shares_value")
+  source           String   @default("finnhub") @db.VarChar(32)
+  fetchedAt        DateTime @map("fetched_at")
+
+  @@unique([symbol, eventDate])
+  @@index([eventDate])
+  @@map("ipo_events")
+}
+
+/// `/stock/market-holiday` — indispensable pour ne pas enregistrer de clôture
+/// un jour sans séance.
+model MarketHoliday {
+  id          Int      @id @default(autoincrement())
+  exchange    String   @db.VarChar(16)
+  holidayDate DateTime @map("holiday_date") @db.Date
+  eventName   String?  @map("event_name") @db.VarChar(128)
+  /// Horaires écourtés éventuels, tels que publiés.
+  tradingHour String?  @map("trading_hour") @db.VarChar(64)
+  fetchedAt   DateTime @map("fetched_at")
+
+  @@unique([exchange, holidayDate])
+  @@index([holidayDate])
+  @@map("market_holidays")
+}
+
+/// `/stock/market-status` — dernier état de séance connu par place.
+model MarketSessionState {
+  exchange    String    @id @db.VarChar(16)
+  isOpen      Boolean   @map("is_open")
+  session     String?   @db.VarChar(32)
+  holidayName String?   @map("holiday_name") @db.VarChar(128)
+  timezone    String?   @db.VarChar(64)
+  /// Horodatage de l'état chez le fournisseur.
+  observedAt  DateTime? @map("observed_at")
+  fetchedAt   DateTime  @map("fetched_at")
+
+  @@map("market_session_states")
+}
+
+// ---------------------------------------------------------------------------
+// Couverture, quotas et exploitation
+// ---------------------------------------------------------------------------
+
+/// Fraîcheur et complétude, par symbole et par jeu de données.
+///
+/// C'est à la fois l'ordonnanceur du worker (`expiresAt` trié) et la source
+/// des filtres de fraîcheur du screener. Une ligne existe dès qu'un symbole
+/// est éligible, même avant toute récupération (`PENDING`).
+model DataCoverage {
+  id            Int            @id @default(autoincrement())
+  symbolId      Int            @map("symbol_id")
+  dataset       Dataset
+  status        CoverageStatus @default(PENDING)
+  /// Nombre de champs non nuls obtenus au dernier appel réussi.
+  fieldCount    Int?           @map("field_count")
+  fetchedAt     DateTime?      @map("fetched_at")
+  /// Expiration de la donnée, calculée depuis le TTL du jeu.
+  expiresAt     DateTime?      @map("expires_at")
+  attempts      Int            @default(0)
+  lastErrorCode String?        @map("last_error_code") @db.VarChar(64)
+  lastErrorAt   DateTime?      @map("last_error_at")
+  /// Décalage d'ordonnancement : un titre demandé par l'agent passe devant.
+  priorityBoost Int            @default(0) @map("priority_boost")
+
+  symbol Symbol @relation(fields: [symbolId], references: [id], onDelete: Cascade)
+
+  @@unique([symbolId, dataset])
+  @@index([dataset, expiresAt])
+  @@index([dataset, status])
+  @@index([status])
+  @@map("data_coverage")
+}
+
+/// Équivalent de `DataCoverage` pour les jeux de données globaux.
+model DatasetState {
+  dataset       GlobalDataset  @id
+  status        CoverageStatus @default(PENDING)
+  itemCount     Int?           @map("item_count")
+  fetchedAt     DateTime?      @map("fetched_at")
+  expiresAt     DateTime?      @map("expires_at")
+  lastErrorCode String?        @map("last_error_code") @db.VarChar(64)
+  lastErrorAt   DateTime?      @map("last_error_at")
+  /// Reprise de pagination ou de plage de dates, propre au jeu.
+  cursor        Json?
+
+  @@map("dataset_states")
+}
+
+/// Fenêtre de quota d'une minute, partagée par tous les processus.
+///
+/// Next et le worker consomment le même quota fournisseur : la réservation
+/// passe par un `UPDATE` conditionnel sur cette table, seule garantie que
+/// deux processus ne dépassent pas la limite ensemble. `providerRemaining`
+/// recale le compteur sur l'en-tête `x-ratelimit-remaining`.
+model QuotaWindow {
+  windowStart       DateTime  @id @map("window_start")
+  limitPerMinute    Int       @map("limit_per_minute")
+  used              Int       @default(0)
+  agentUsed         Int       @default(0) @map("agent_used")
+  interactiveUsed   Int       @default(0) @map("interactive_used")
+  syncUsed          Int       @default(0) @map("sync_used")
+  rejected          Int       @default(0)
+  providerRemaining Int?      @map("provider_remaining")
+  providerResetAt   DateTime? @map("provider_reset_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  @@map("quota_windows")
+}
+
+/// Journal des appels sortants — base du monitoring par endpoint.
+model ApiCall {
+  id         BigInt       @id @default(autoincrement())
+  provider   String       @default("finnhub") @db.VarChar(32)
+  endpoint   String       @db.VarChar(64)
+  symbol     String?      @db.VarChar(64)
+  priority   CallPriority
+  httpStatus Int?         @map("http_status")
+  ok         Boolean
+  /// Classe d'erreur normalisée (`premium`, `rate_limited`, `network`…).
+  errorCode  String?      @map("error_code") @db.VarChar(64)
+  durationMs Int          @map("duration_ms")
+  createdAt  DateTime     @default(now()) @map("created_at")
+
+  @@index([endpoint, createdAt])
+  @@index([createdAt])
+  @@index([ok, createdAt])
+  @@map("api_calls")
+}
+
+/// Progression persistée d'une tâche de synchronisation. Permet au worker de
+/// reprendre exactement où il s'est arrêté après un redémarrage PM2.
+model SyncJob {
+  key            String        @id @db.VarChar(64)
+  status         SyncJobStatus @default(IDLE)
+  /// Dernier `Symbol.id` traité — curseur de reprise.
+  cursorSymbolId Int?          @map("cursor_symbol_id")
+  processed      Int           @default(0)
+  total          Int           @default(0)
+  succeeded      Int           @default(0)
+  failed         Int           @default(0)
+  skipped        Int           @default(0)
+  startedAt      DateTime?     @map("started_at")
+  finishedAt     DateTime?     @map("finished_at")
+  lastRunAt      DateTime?     @map("last_run_at")
+  lastErrorCode  String?       @map("last_error_code") @db.VarChar(64)
+  meta           Json?
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+
+  @@map("sync_jobs")
+}
+
+/// Interrupteur du service, en un seul enregistrement (`id = 1`).
+///
+/// `syncPausedUntil` est posé par chaque requête prioritaire : le worker
+/// cesse de consommer du quota dans la seconde, sans redémarrage.
+model ServiceControl {
+  id              Int       @id @default(1)
+  syncEnabled     Boolean   @default(true) @map("sync_enabled")
+  syncPausedUntil DateTime? @map("sync_paused_until")
+  note            String?   @db.VarChar(255)
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  @@map("service_control")
+}

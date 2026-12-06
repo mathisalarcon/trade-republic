@@ -1,26 +1,721 @@
 @import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+@custom-variant dark (&:is(.dark *));
+
+/* ==========================================================================
+   Charte graphique — Figma « Charte graphique » (iACX7NSmVU1epMwxPgxT54)
+   01 Couleurs primitives · 02 Couleurs sémantiques · 03 Typographie
+   04 Espacements, rayons & élévation · 05 Composants
+   Dark est le thème par défaut (cf. section 02).
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   01 — Couleurs primitives
+   Valeurs brutes. Ne jamais les utiliser directement dans les écrans :
+   passer par les tokens sémantiques ci-dessous.
+   -------------------------------------------------------------------------- */
+@theme {
+  --color-neutral-*: initial;
+  --color-violet-*: initial;
+  --color-cyan-*: initial;
+  --color-green-*: initial;
+  --color-red-*: initial;
+  --color-amber-*: initial;
+
+  /* Ink — fonds, surfaces, texte */
+  --color-neutral-0: #ffffff;
+  --color-neutral-25: #f7f8fa;
+  --color-neutral-50: #f1f3f7;
+  --color-neutral-100: #e6e9f0;
+  --color-neutral-200: #d2d7e2;
+  --color-neutral-300: #aeb5c5;
+  --color-neutral-400: #858da1;
+  --color-neutral-500: #636b80;
+  --color-neutral-600: #474e61;
+  --color-neutral-700: #2e3444;
+  --color-neutral-800: #1d2230;
+  --color-neutral-850: #151924;
+  --color-neutral-900: #10131c;
+  --color-neutral-950: #0a0c12;
+  --color-neutral-1000: #06070b;
+
+  /* Violet Aurion — marque, actions primaires */
+  --color-violet-50: #f2efff;
+  --color-violet-100: #e4deff;
+  --color-violet-200: #c9bcff;
+  --color-violet-300: #a994ff;
+  --color-violet-400: #8c6eff;
+  --color-violet-500: #7352ff;
+  --color-violet-600: #5e3af0;
+  --color-violet-700: #4b2bc7;
+  --color-violet-800: #3a2296;
+  --color-violet-900: #1e1450;
+
+  /* Cyan Neural — intelligence artificielle */
+  --color-cyan-50: #e8fcff;
+  --color-cyan-100: #c6f6fd;
+  --color-cyan-200: #8debfa;
+  --color-cyan-300: #4fddf4;
+  --color-cyan-400: #22cce8;
+  --color-cyan-500: #06b0d0;
+  --color-cyan-600: #058eab;
+  --color-cyan-700: #0a6f86;
+  --color-cyan-800: #0e566a;
+  --color-cyan-900: #0a2e3a;
+
+  /* Bull — hausse, achat, profit */
+  --color-green-50: #e7fbf2;
+  --color-green-100: #c3f4dd;
+  --color-green-200: #86e8bc;
+  --color-green-300: #45d899;
+  --color-green-400: #16c784;
+  --color-green-500: #0ea86e;
+  --color-green-600: #0b8a5b;
+  --color-green-700: #0b6c49;
+  --color-green-800: #0a5038;
+  --color-green-900: #08291d;
+
+  /* Bear — baisse, vente, perte */
+  --color-red-50: #ffedee;
+  --color-red-100: #ffd3d6;
+  --color-red-200: #ffa6ad;
+  --color-red-300: #ff7380;
+  --color-red-400: #f6465d;
+  --color-red-500: #e02f48;
+  --color-red-600: #bd2139;
+  --color-red-700: #951a2e;
+  --color-red-800: #6e1523;
+  --color-red-900: #3a0e15;
+
+  /* Signal — alertes, risque modéré */
+  --color-amber-50: #fff7e6;
+  --color-amber-100: #ffeac0;
+  --color-amber-200: #ffd588;
+  --color-amber-300: #ffbe4d;
+  --color-amber-400: #f5a524;
+  --color-amber-500: #db8b0b;
+  --color-amber-600: #b36f07;
+  --color-amber-700: #8a5409;
+  --color-amber-800: #633d0b;
+  --color-amber-900: #33210a;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+/* --------------------------------------------------------------------------
+   02 — Couleurs sémantiques · Light
+   Les noms de variables reprennent ceux du fichier Figma, pour que le code
+   généré par Figma (`var(--color-bg-surface)`, …) fonctionne tel quel.
+   `.light` permet d’îloter une zone claire dans une page sombre.
+   -------------------------------------------------------------------------- */
+:root,
+.light {
+  /* Fonds */
+  --color-bg-canvas: var(--color-neutral-25);
+  --color-bg-surface: var(--color-neutral-0);
+  --color-bg-surface-raised: var(--color-neutral-0);
+  --color-bg-surface-sunken: var(--color-neutral-50);
+  --color-bg-subtle: var(--color-neutral-100);
+  --color-bg-muted: var(--color-neutral-200);
+  --color-bg-inverse: var(--color-neutral-950);
+  --color-bg-brand: var(--color-violet-600);
+  --color-bg-brand-hover: var(--color-violet-700);
+  --color-bg-brand-subtle: var(--color-violet-50);
+  --color-bg-ai: var(--color-cyan-500);
+  --color-bg-ai-subtle: var(--color-cyan-50);
+  --color-bg-bull: var(--color-green-500);
+  --color-bg-bull-subtle: var(--color-green-50);
+  --color-bg-bear: var(--color-red-500);
+  --color-bg-bear-subtle: var(--color-red-50);
+  --color-bg-warning: var(--color-amber-400);
+  --color-bg-warning-subtle: var(--color-amber-50);
+
+  /* Texte */
+  --color-text-primary: var(--color-neutral-950);
+  --color-text-secondary: var(--color-neutral-600);
+  --color-text-tertiary: var(--color-neutral-400);
+  --color-text-disabled: var(--color-neutral-300);
+  --color-text-on-brand: var(--color-neutral-0);
+  --color-text-inverse: var(--color-neutral-0);
+  --color-text-brand: var(--color-violet-600);
+  --color-text-ai: var(--color-cyan-700);
+  --color-text-bull: var(--color-green-600);
+  --color-text-bear: var(--color-red-600);
+  --color-text-warning: var(--color-amber-700);
+
+  /* Bordures */
+  --color-border-default: var(--color-neutral-100);
+  --color-border-strong: var(--color-neutral-200);
+  --color-border-focus: var(--color-violet-500);
+  --color-border-ai: var(--color-cyan-500);
+  --color-border-bull: var(--color-green-500);
+  --color-border-bear: var(--color-red-500);
+
+  /* Icônes & graphiques */
+  --color-icon-primary: var(--color-neutral-950);
+  --color-icon-secondary: var(--color-neutral-500);
+  --color-icon-brand: var(--color-violet-600);
+  --color-icon-ai: var(--color-cyan-600);
+  --color-icon-bull: var(--color-green-500);
+  --color-icon-bear: var(--color-red-500);
+  --color-chart-grid: var(--color-neutral-100);
+  --color-chart-crosshair: var(--color-neutral-300);
+
+  /* Actions (surfaces de boutons) */
+  --color-action-primary: var(--color-violet-600);
+  --color-action-secondary: var(--color-neutral-0);
+  --color-action-buy: var(--color-green-600);
+  --color-action-sell: var(--color-red-600);
+  --color-action-ai-from: var(--color-violet-600);
+  --color-action-ai-to: #058fab;
+
+  /* Dégradés */
+  --gradient-ai: linear-gradient(90deg, var(--color-violet-500) 0%, var(--color-cyan-400) 100%);
+  --gradient-brand: linear-gradient(90deg, var(--color-violet-600) 0%, var(--color-violet-400) 100%);
+  --gradient-bull-area: linear-gradient(180deg, rgb(22 199 132 / 0.45) 0%, rgb(22 199 132 / 0) 100%);
+  --gradient-bear-area: linear-gradient(180deg, rgb(246 70 93 / 0.45) 0%, rgb(246 70 93 / 0) 100%);
+  /* Vernis de relief des boutons : reflet haut → arête basse */
+  --gradient-button-sheen: linear-gradient(180deg, rgb(255 255 255 / 0.08) 0%, rgb(0 0 0 / 0.06) 100%);
+  --gradient-button-sheen-subtle: linear-gradient(180deg, rgb(255 255 255 / 0.03) 0%, rgb(0 0 0 / 0.03) 100%);
+
+  /* Espacements nommés — base 4 px */
+  --space-0: 0px;
+  --space-2: 2px;
+  --space-4: 4px;
+  --space-8: 8px;
+  --space-12: 12px;
+  --space-16: 16px;
+  --space-20: 20px;
+  --space-24: 24px;
+  --space-32: 32px;
+  --space-40: 40px;
+  --space-48: 48px;
+  --space-64: 64px;
+  --space-80: 80px;
+
+  /* Rayon par défaut (= radius/md) pour les primitives shadcn */
+  --radius: 10px;
+
+  /* Motion */
+  --ease-charte: cubic-bezier(0.2, 0, 0, 1);
+  --duration-micro: 120ms;
+  --duration-transition: 200ms;
+  --duration-panel: 320ms;
+  --duration-price-flash: 400ms;
+
+  /* Grilles & breakpoints */
+  --grid-columns: 4;
+  --grid-margin: 16px;
+  --grid-gutter: 12px;
 }
 
-@media (prefers-color-scheme: dark) {
+@media (width >= 768px) {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+    --grid-columns: 8;
+    --grid-margin: 24px;
+    --grid-gutter: 16px;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@media (width >= 1440px) {
+  :root {
+    --grid-columns: 12;
+    --grid-margin: 32px;
+    --grid-gutter: 24px;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   02 — Couleurs sémantiques · Dark (thème par défaut)
+   Sessions longues, salles de marché. En dark la profondeur vient des
+   surfaces et des halos, pas des ombres.
+   -------------------------------------------------------------------------- */
+.dark {
+  /* Fonds */
+  --color-bg-canvas: var(--color-neutral-950);
+  --color-bg-surface: var(--color-neutral-900);
+  --color-bg-surface-raised: var(--color-neutral-850);
+  --color-bg-surface-sunken: var(--color-neutral-1000);
+  --color-bg-subtle: var(--color-neutral-800);
+  --color-bg-muted: var(--color-neutral-700);
+  --color-bg-inverse: var(--color-neutral-0);
+  --color-bg-brand: var(--color-violet-500);
+  --color-bg-brand-hover: var(--color-violet-400);
+  --color-bg-brand-subtle: var(--color-violet-900);
+  --color-bg-ai: var(--color-cyan-400);
+  --color-bg-ai-subtle: var(--color-cyan-900);
+  --color-bg-bull: var(--color-green-400);
+  --color-bg-bull-subtle: var(--color-green-900);
+  --color-bg-bear: var(--color-red-400);
+  --color-bg-bear-subtle: var(--color-red-900);
+  --color-bg-warning: var(--color-amber-400);
+  --color-bg-warning-subtle: var(--color-amber-900);
+
+  /* Texte */
+  --color-text-primary: var(--color-neutral-25);
+  --color-text-secondary: var(--color-neutral-300);
+  --color-text-tertiary: var(--color-neutral-500);
+  --color-text-disabled: var(--color-neutral-600);
+  --color-text-on-brand: var(--color-neutral-0);
+  --color-text-inverse: var(--color-neutral-950);
+  --color-text-brand: var(--color-violet-300);
+  --color-text-ai: var(--color-cyan-300);
+  --color-text-bull: var(--color-green-400);
+  --color-text-bear: var(--color-red-400);
+  --color-text-warning: var(--color-amber-400);
+
+  /* Bordures */
+  --color-border-default: var(--color-neutral-800);
+  --color-border-strong: var(--color-neutral-700);
+  --color-border-focus: var(--color-violet-400);
+  --color-border-ai: var(--color-cyan-400);
+  --color-border-bull: var(--color-green-400);
+  --color-border-bear: var(--color-red-400);
+
+  /* Icônes & graphiques */
+  --color-icon-primary: var(--color-neutral-25);
+  --color-icon-secondary: var(--color-neutral-400);
+  --color-icon-brand: var(--color-violet-400);
+  --color-icon-ai: var(--color-cyan-400);
+  --color-icon-bull: var(--color-green-400);
+  --color-icon-bear: var(--color-red-400);
+  --color-chart-grid: var(--color-neutral-850);
+  --color-chart-crosshair: var(--color-neutral-600);
+
+  /* Actions */
+  --color-action-primary: var(--color-violet-600);
+  --color-action-secondary: var(--color-neutral-800);
+  --color-action-buy: var(--color-green-600);
+  --color-action-sell: var(--color-red-600);
+}
+
+/* --------------------------------------------------------------------------
+   Exposition des tokens à Tailwind
+   -------------------------------------------------------------------------- */
+/* Tokens indépendants du thème : émis tels quels dans `:root`. */
+@theme {
+  /* 03 — Typographie : trois familles, trois rôles */
+  --font-display: var(--font-space-grotesk), "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-inter), "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-heading: var(--font-space-grotesk), "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+
+  /* 04 — Espacements : grille de 4 px */
+  --spacing: 4px;
+
+  /* 04 — Rayons */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+  --radius-2xl: 28px;
+  --radius-full: 999px;
+
+  /* 04 — Élévation (light) & halos (dark) */
+  --shadow-e1: 0 1px 2px 0 rgb(5 8 15 / 0.12), 0 1px 3px 0 rgb(5 8 15 / 0.08);
+  --shadow-e2: 0 4px 12px -2px rgb(5 8 15 / 0.14), 0 2px 4px 0 rgb(5 8 15 / 0.08);
+  --shadow-e3: 0 16px 40px -8px rgb(5 8 15 / 0.22), 0 4px 12px 0 rgb(5 8 15 / 0.1);
+  --shadow-glow-brand: 0 0 24px 0 rgb(115 82 255 / 0.45);
+  --shadow-glow-ai: 0 0 24px 0 rgb(33 204 232 / 0.4);
+  --shadow-focus: 0 0 0 4px rgb(115 82 255 / 0.45);
+  /* Boutons en relief : ombre colorée + reflet haut + arête basse */
+  --shadow-button-primary: 0 3px 8px -3px rgb(94 59 240 / 0.22), 0 1px 1px 0 rgb(5 8 15 / 0.16),
+    inset 0 1px 0 0 rgb(255 255 255 / 0.16), inset 0 -1px 0 0 rgb(5 8 15 / 0.12);
+  --shadow-button-secondary: 0 1px 2px 0 rgb(5 8 15 / 0.1), inset 0 1px 0 0 rgb(255 255 255 / 0.06),
+    inset 0 -1px 0 0 rgb(5 8 15 / 0.08);
+  --shadow-button-buy: 0 3px 8px -3px rgb(10 138 92 / 0.22), 0 1px 1px 0 rgb(5 8 15 / 0.16),
+    inset 0 1px 0 0 rgb(255 255 255 / 0.16), inset 0 -1px 0 0 rgb(5 8 15 / 0.12);
+  --shadow-button-sell: 0 3px 8px -3px rgb(189 33 56 / 0.22), 0 1px 1px 0 rgb(5 8 15 / 0.16),
+    inset 0 1px 0 0 rgb(255 255 255 / 0.16), inset 0 -1px 0 0 rgb(5 8 15 / 0.12);
+  --shadow-button-ai: 0 3px 8px -3px rgb(38 115 229 / 0.22), 0 1px 1px 0 rgb(5 8 15 / 0.16),
+    inset 0 1px 0 0 rgb(255 255 255 / 0.16), inset 0 -1px 0 0 rgb(5 8 15 / 0.12);
+
+  /* Hover : le bouton décolle de 1 px, l’ombre colorée s’ouvre et se diffuse. */
+  --shadow-button-primary-hover: 0 7px 18px -5px rgb(94 59 240 / 0.34),
+    0 2px 4px 0 rgb(5 8 15 / 0.18), inset 0 1px 0 0 rgb(255 255 255 / 0.2),
+    inset 0 -1px 0 0 rgb(5 8 15 / 0.12);
+  --shadow-button-secondary-hover: 0 3px 8px -2px rgb(5 8 15 / 0.14),
+    0 1px 2px 0 rgb(5 8 15 / 0.08), inset 0 1px 0 0 rgb(255 255 255 / 0.1),
+    inset 0 -1px 0 0 rgb(5 8 15 / 0.08);
+  --shadow-button-buy-hover: 0 7px 18px -5px rgb(10 138 92 / 0.34), 0 2px 4px 0 rgb(5 8 15 / 0.18),
+    inset 0 1px 0 0 rgb(255 255 255 / 0.2), inset 0 -1px 0 0 rgb(5 8 15 / 0.12);
+  --shadow-button-sell-hover: 0 7px 18px -5px rgb(189 33 56 / 0.34), 0 2px 4px 0 rgb(5 8 15 / 0.18),
+    inset 0 1px 0 0 rgb(255 255 255 / 0.2), inset 0 -1px 0 0 rgb(5 8 15 / 0.12);
+  --shadow-button-ai-hover: 0 7px 18px -5px rgb(38 115 229 / 0.34), 0 2px 4px 0 rgb(5 8 15 / 0.18),
+    inset 0 1px 0 0 rgb(255 255 255 / 0.2), inset 0 -1px 0 0 rgb(5 8 15 / 0.12);
+
+  /* Active : le bouton s’enfonce — plus d’ombre portée, ombre interne. */
+  --shadow-button-pressed: 0 1px 1px -1px rgb(5 8 15 / 0.2),
+    inset 0 2px 4px 0 rgb(5 8 15 / 0.22), inset 0 -1px 0 0 rgb(255 255 255 / 0.06);
+  --shadow-button-pressed-subtle: inset 0 1px 3px 0 rgb(5 8 15 / 0.14),
+    inset 0 -1px 0 0 rgb(255 255 255 / 0.04);
+
+  /* 04 — Motion */
+  --ease-charte: cubic-bezier(0.2, 0, 0, 1);
+  --animate-flash-bull: flash-bull var(--duration-price-flash) var(--ease-charte);
+  --animate-flash-bear: flash-bear var(--duration-price-flash) var(--ease-charte);
+
+  /* 04 — Breakpoints */
+  --breakpoint-sm: 375px;
+  --breakpoint-md: 768px;
+  --breakpoint-lg: 1024px;
+  --breakpoint-xl: 1440px;
+}
+
+/* Tokens qui basculent avec le thème : inlinés pour suivre `:root` / `.dark`. */
+@theme inline {
+  /* 02 — Fonds */
+  --color-canvas: var(--color-bg-canvas);
+  --color-surface: var(--color-bg-surface);
+  --color-raised: var(--color-bg-surface-raised);
+  --color-sunken: var(--color-bg-surface-sunken);
+  --color-subtle: var(--color-bg-subtle);
+  --color-muted: var(--color-bg-muted);
+  --color-inverse: var(--color-bg-inverse);
+  --color-brand: var(--color-bg-brand);
+  --color-brand-hover: var(--color-bg-brand-hover);
+  --color-brand-subtle: var(--color-bg-brand-subtle);
+  --color-ai: var(--color-bg-ai);
+  --color-ai-subtle: var(--color-bg-ai-subtle);
+  --color-bull: var(--color-bg-bull);
+  --color-bull-subtle: var(--color-bg-bull-subtle);
+  --color-bear: var(--color-bg-bear);
+  --color-bear-subtle: var(--color-bg-bear-subtle);
+  --color-warning: var(--color-bg-warning);
+  --color-warning-subtle: var(--color-bg-warning-subtle);
+
+  /* 02 — Texte (`ink` = text/*) */
+  --color-ink: var(--color-text-primary);
+  --color-ink-secondary: var(--color-text-secondary);
+  --color-ink-tertiary: var(--color-text-tertiary);
+  --color-ink-disabled: var(--color-text-disabled);
+  --color-ink-inverse: var(--color-text-inverse);
+  --color-ink-brand: var(--color-text-brand);
+  --color-ink-ai: var(--color-text-ai);
+  --color-ink-bull: var(--color-text-bull);
+  --color-ink-bear: var(--color-text-bear);
+  --color-ink-warning: var(--color-text-warning);
+  --color-on-brand: var(--color-text-on-brand);
+
+  /* 02 — Bordures (`line` = border/*) */
+  --color-line: var(--color-border-default);
+  --color-line-strong: var(--color-border-strong);
+  --color-line-focus: var(--color-border-focus);
+  --color-line-ai: var(--color-border-ai);
+  --color-line-bull: var(--color-border-bull);
+  --color-line-bear: var(--color-border-bear);
+
+  /* 02 — Icônes & graphiques */
+  --color-icon: var(--color-icon-primary);
+  --color-grid: var(--color-chart-grid);
+  --color-crosshair: var(--color-chart-crosshair);
+
+  /* Alias shadcn — les primitives héritent de la charte sans modification */
+  --color-background: var(--color-bg-canvas);
+  --color-foreground: var(--color-text-primary);
+  --color-card: var(--color-bg-surface);
+  --color-card-foreground: var(--color-text-primary);
+  --color-popover: var(--color-bg-surface-raised);
+  --color-popover-foreground: var(--color-text-primary);
+  --color-primary: var(--color-bg-brand);
+  --color-primary-foreground: var(--color-text-on-brand);
+  --color-secondary: var(--color-bg-subtle);
+  --color-secondary-foreground: var(--color-text-primary);
+  --color-muted-foreground: var(--color-text-secondary);
+  --color-accent: var(--color-bg-subtle);
+  --color-accent-foreground: var(--color-text-primary);
+  --color-destructive: var(--color-bg-bear);
+  --color-destructive-foreground: var(--color-text-on-brand);
+  --color-border: var(--color-border-default);
+  --color-input: var(--color-border-strong);
+  --color-ring: var(--color-border-focus);
+  --color-sidebar: var(--color-bg-surface);
+  --color-sidebar-foreground: var(--color-text-primary);
+  --color-sidebar-primary: var(--color-bg-brand);
+  --color-sidebar-primary-foreground: var(--color-text-on-brand);
+  --color-sidebar-accent: var(--color-bg-subtle);
+  --color-sidebar-accent-foreground: var(--color-text-primary);
+  --color-sidebar-border: var(--color-border-default);
+  --color-sidebar-ring: var(--color-border-focus);
+  /* Séries de graphiques : marque, IA, bull, bear, signal */
+  --color-chart-1: var(--color-violet-500);
+  --color-chart-2: var(--color-cyan-400);
+  --color-chart-3: var(--color-green-400);
+  --color-chart-4: var(--color-red-400);
+  --color-chart-5: var(--color-amber-400);
+}
+
+/* --------------------------------------------------------------------------
+   03 — Échelle typographique
+   Le letter-spacing Figma est exprimé en % de la taille de police.
+   -------------------------------------------------------------------------- */
+@utility type-display-xl {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 64px;
+  line-height: 68px;
+  letter-spacing: -1.6px;
+}
+
+@utility type-display-l {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 48px;
+  line-height: 52px;
+  letter-spacing: -0.96px;
+}
+
+@utility type-h1 {
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: 32px;
+  line-height: 40px;
+  letter-spacing: -0.32px;
+}
+
+@utility type-h2 {
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: 24px;
+  line-height: 32px;
+  letter-spacing: -0.12px;
+}
+
+@utility type-h3 {
+  font-family: var(--font-sans);
+  font-weight: 600;
+  font-size: 18px;
+  line-height: 26px;
+  letter-spacing: -0.09px;
+}
+
+@utility type-body-l {
+  font-family: var(--font-sans);
+  font-weight: 400;
+  font-size: 16px;
+  line-height: 24px;
+}
+
+@utility type-body-m {
+  font-family: var(--font-sans);
+  font-weight: 400;
+  font-size: 14px;
+  line-height: 20px;
+  letter-spacing: -0.014px;
+}
+
+@utility type-body-s {
+  font-family: var(--font-sans);
+  font-weight: 400;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+@utility type-label-l {
+  font-family: var(--font-sans);
+  font-weight: 600;
+  font-size: 16px;
+  line-height: 24px;
+  letter-spacing: -0.032px;
+}
+
+@utility type-label-m {
+  font-family: var(--font-sans);
+  font-weight: 500;
+  font-size: 14px;
+  line-height: 20px;
+  letter-spacing: -0.014px;
+}
+
+@utility type-label-s {
+  font-family: var(--font-sans);
+  font-weight: 500;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+@utility type-overline {
+  font-family: var(--font-sans);
+  font-weight: 600;
+  font-size: 11px;
+  line-height: 16px;
+  letter-spacing: 0.88px;
+  text-transform: uppercase;
+}
+
+/* Data/* — chiffres tabulaires, les cours ne « dansent » pas. */
+@utility type-data-xl {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  font-size: 36px;
+  line-height: 40px;
+  letter-spacing: -1.08px;
+}
+
+@utility type-data-l {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  font-size: 22px;
+  line-height: 28px;
+  letter-spacing: -0.44px;
+}
+
+@utility type-data-m {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  font-size: 14px;
+  line-height: 20px;
+  letter-spacing: -0.14px;
+}
+
+@utility type-data-s {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+/* --------------------------------------------------------------------------
+   02 — Dégradés
+   -------------------------------------------------------------------------- */
+@utility gradient-ai {
+  background-image: var(--gradient-ai);
+}
+
+@utility gradient-brand {
+  background-image: var(--gradient-brand);
+}
+
+@utility gradient-bull-area {
+  background-image: var(--gradient-bull-area);
+}
+
+@utility gradient-bear-area {
+  background-image: var(--gradient-bear-area);
+}
+
+/* Texte en dégradé IA — réservé aux éléments générés par l’IA. */
+@utility text-gradient-ai {
+  background-image: var(--gradient-ai);
+  background-clip: text;
+  color: transparent;
+}
+
+/* --------------------------------------------------------------------------
+   04 — Grilles & breakpoints
+   Mobile 375 : 4 col · 16 · 12 — Tablette 768 : 8 col · 24 · 16
+   Desktop 1440 : 12 col · 32 · 24
+   -------------------------------------------------------------------------- */
+@utility layout-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--grid-columns), minmax(0, 1fr));
+  gap: var(--grid-gutter);
+  padding-inline: var(--grid-margin);
+  margin-inline: auto;
+  width: 100%;
+  max-width: 1440px;
+}
+
+@keyframes flash-bull {
+  0% {
+    background-color: var(--color-bg-bull-subtle);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+@keyframes flash-bear {
+  0% {
+    background-color: var(--color-bg-bear-subtle);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-line;
+  }
+
+  body {
+    @apply bg-canvas text-ink type-body-m;
+  }
+
+  html {
+    @apply font-sans;
+  }
+
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+
+  /* Iconographie : Lucide, trait 1,5 px, coins arrondis. */
+  .lucide {
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  /* Le mono est toujours tabulaire : prix, quantités, données. */
+  .font-mono,
+  code,
+  kbd,
+  samp,
+  pre {
+    font-variant-numeric: tabular-nums;
+  }
+
+  :focus-visible {
+    outline: none;
+    border-color: var(--color-border-focus);
+    box-shadow: var(--shadow-focus);
+  }
+
+  /* Micro-interactions 120 ms · transitions 200 ms · panneaux 320 ms */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+/* --------------------------------------------------------------------------
+   06 — App shell
+   Extrapolé de la charte : aucune nouvelle couleur, seulement des mesures.
+   La largeur de la sidebar est pilotée par un attribut posé sur <html> avant
+   le premier paint (cf. `sidebar-init-script`) : l’état réduit est restitué
+   sans saut de mise en page ni écart d’hydratation.
+   -------------------------------------------------------------------------- */
+:root {
+  --sidebar-width: 256px;
+  --sidebar-width-collapsed: 68px;
+  --navbar-height: 60px;
+}
+
+html[data-sidebar="collapsed"] {
+  --sidebar-width: var(--sidebar-width-collapsed);
+}
+
+/* Libellés, titres de groupe et affixes : retirés du flux en mode réduit.
+   Les liens gardent leur `aria-label`, la navigation reste annoncée. */
+html[data-sidebar="collapsed"] [data-sidebar-dock] [data-sidebar-label] {
+  display: none;
+}
+
+html[data-sidebar="collapsed"] [data-sidebar-dock] [data-sidebar-rail] {
+  justify-content: center;
+  padding-inline: 0;
 }
